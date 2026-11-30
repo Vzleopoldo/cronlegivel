@@ -1,0 +1,87 @@
+# Rollback para uma baseline anterior (PGC 6.4)
+#
+# Actions -> "Rollback" -> Run workflow (branch main) -> informe a tag (ex.: v1.0.0).
+# Republica em produção o site zipado anexado à Release daquela tag (o mesmo
+# artefato que foi aprovado na época, sem recompilar), passando pelo MESMO
+# gate de aprovação do Environment "production", e marca essa Release como Latest.
+#
+# Diferente de um `git revert`, a main não muda: só a produção volta.
+# A correção definitiva da main segue o fluxo normal de PR.
+
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag da Release para a qual voltar (ex.: v1.0.0)'
+        required: true
+        type: string
+
+# Compartilha a fila com o CD: nunca roda junto com um deploy.
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  rollback:
+    name: Rollback para ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ env.SITE }}/
+    steps:
+      - name: Validar formato da tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || {
+            echo "::error::Tag inválida: use o formato vX.Y.Z"; exit 1; }
+
+      # Scripts vêm da main (a tag antiga pode não ter a versão atual deles).
+      - uses: actions/checkout@v4
+
+      - name: Baixar o site da Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern "site-$TAG.zip" || {
+            echo "::error::A Release $TAG não existe ou não tem o anexo site-$TAG.zip."; exit 1; }
+          mkdir dist
+          unzip -q "site-$TAG.zip" -d dist
+
+      - name: Publicar em produção
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          keep_files: true # preserva a pasta /staging
+          commit_message: 'rollback(producao): ${{ inputs.tag }}'
+
+      - name: Verificar se a versão está no ar
+        run: bash scripts/aguardar-deploy.sh "$SITE/" dist
+
+      - name: Marcar a Release como Latest (versão oficial em produção)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release edit "$TAG" --latest
+
+      - name: Registrar no resumo da execução (auditoria, PGC 10.3)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          {
+            echo "## Rollback executado"
+            echo "- Produção voltou para **$TAG** (Release marcada como Latest)"
+            echo "- Solicitado por: @$GITHUB_ACTOR"
+            echo "- Aprovação: Environment \`production\` (Review deployments desta execução)"
+            echo "- Lembrete: abra uma Issue de incidente e corrija a main por PR."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -51,6 +51,18 @@ npm run build          # gera o site estático em dist/
 A `main` é protegida: toda mudança entra por Pull Request revisado, com título no padrão
 Conventional Commits (ex.: `feat: suporte a nomes de meses`). Use o template de PR.
 
+## CI/CD, releases e rollback
+
+| Workflow | Gatilho | O que faz |
+|---|---|---|
+| `CI` (`ci.yml`) | PR para a `main` | lint, testes com cobertura, build, `npm audit`; check agregador `ci-ok` |
+| `PR` (`pr-titulo.yml`) | PR para a `main` | check `titulo-pr`: título em Conventional Commits |
+| `CD` (`cd.yml`) | merge na `main` | build único → staging (`/staging/`) → aprovação em *production* → produção; com `feat`/`fix`/breaking, cria a tag `vX.Y.Z` e a Release (com o site zipado) |
+| `Rollback` (`rollback.yml`) | manual (Actions → Rollback → Run workflow) | republica o site de uma Release anterior em produção, após aprovação, e a marca como *Latest* |
+
+A versão é calculada por `scripts/proxima-versao.js` a partir dos títulos dos PRs desde a última tag
+(`feat` → MINOR, `fix` → PATCH, `!`/`BREAKING CHANGE` → MAJOR). Sem tag, a primeira baseline é `v1.0.0`.
+
 ## Gerência de configuração
 
 O processo do projeto (papéis, ambientes, branching, itens de configuração, CI/CD, baselines e
