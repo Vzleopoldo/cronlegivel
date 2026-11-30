@@ -55,6 +55,24 @@ describe('parseCron — erros', () => {
     expect(() => parseCron(expressao)).toThrow(mensagem);
   });
 
+  it.each([
+    ['*/60 * * * *', /minuto.*passo 60 é grande demais \(máximo 59\)/],
+    ['0 */30 * * *', /hora.*passo 30 é grande demais \(máximo 23\)/],
+    ['0 0 1/31 * *', /dia do mês.*passo 31 é grande demais \(máximo 30\)/],
+    ['0 0 1 */12 *', /mês.*passo 12 é grande demais \(máximo 11\)/],
+    ['0 0 * * */7', /dia da semana.*passo 7 é grande demais \(máximo 6\)/],
+  ])('passo maior que o campo: %s', (expressao, mensagem) => {
+    expect(() => parseCron(expressao)).toThrow(CronInvalido);
+    expect(() => parseCron(expressao)).toThrow(mensagem);
+  });
+
+  it.each(['*/59 * * * *', '0 */23 * * *', '0 0 1/30 * *', '0 0 1 */11 *', '0 0 * * */6'])(
+    'aceita o maior passo permitido: %s',
+    (expressao) => {
+      expect(() => parseCron(expressao)).not.toThrow();
+    },
+  );
+
   it('trata 7 como domingo', () => {
     expect([...parseCron('0 0 * * 7').diaSemana.valores]).toEqual([0]);
   });

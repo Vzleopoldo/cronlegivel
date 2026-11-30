@@ -67,6 +67,14 @@ function parseCampo(textoOriginal, def) {
     if (passo < 1) {
       throw new CronInvalido(`Campo "${def.nome}": o passo deve ser maior que zero.`);
     }
+    // Passo do tamanho do campo ou maior só alcança o primeiro valor: "*/30" na hora
+    // pareceria "a cada 30 horas", mas roda uma vez por dia. No dia da semana, 7 é domingo.
+    const tamanho = def.nome === 'dia da semana' ? 7 : def.max - def.min + 1;
+    if (passo >= tamanho) {
+      throw new CronInvalido(
+        `Campo "${def.nome}": o passo ${passo} é grande demais (máximo ${tamanho - 1}).`,
+      );
+    }
 
     let inicio = def.min;
     let fim = def.max;

@@ -16,6 +16,8 @@ errado e só descobrir em produção. O CronLegível mostra na hora:
   (ex.: `0 9 * * MON-FRI`).
 - As próximas 5 execuções, no horário local.
 - Mensagens de erro que dizem qual campo está errado e por quê.
+- Recusa passo do tamanho do campo ou maior (ex.: `0 */30 * * *`), que só executaria no primeiro
+  valor e enganaria quem lê.
 
 ## Stack
 
