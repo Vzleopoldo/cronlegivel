@@ -1,0 +1,38 @@
+# Valida o TÍTULO do Pull Request em Conventional Commits (PGC 3.3, 4.2 e 5.1).
+#
+# Com squash merge, o título do PR vira a mensagem do commit na main, e é dela
+# que o CD calcula a próxima versão (feat -> MINOR, fix -> PATCH).
+# Fica separado do CI para que editar o título não reexecute build e testes.
+
+name: PR
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  titulo-pr:
+    name: titulo-pr
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Validar título no padrão <tipo>(<escopo>): <descrição>'
+        env:
+          # Por variável de ambiente, para um título malicioso não injetar comandos.
+          TITULO: ${{ github.event.pull_request.title }}
+        run: |
+          echo "Título: $TITULO"
+          PADRAO='^(feat|fix|docs|chore|refactor|test|ci|perf|build|style|revert)(\([a-z0-9._-]+\))?!?: .{3,}$'
+          if echo "$TITULO" | grep -Eq "$PADRAO"; then
+            echo "Título válido."
+          else
+            echo "::error::Título fora do padrão Conventional Commits."
+            echo "Exemplos válidos:"
+            echo "  feat(cron): aceita nomes de meses (JAN-DEC)"
+            echo "  fix(cron): corrige passo em intervalo"
+            echo "  docs: atualiza README"
+            exit 1
+          fi

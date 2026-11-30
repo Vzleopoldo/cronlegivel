@@ -1,0 +1,172 @@
+# Entrega Contínua (PGC 6, 9 e 14)
+#
+#   merge na main
+#     └─ preparar ........ calcula a versão (SemVer) e faz o build UMA vez
+#         └─ staging ..... publica em https://<usuario>.github.io/<repo>/staging/
+#             └─ produção  AGUARDA APROVAÇÃO (Environment "production")
+#                          publica o MESMO artefato em https://<usuario>.github.io/<repo>/
+#                          e, se houve feat/fix/breaking, cria a baseline:
+#                          tag vX.Y.Z + Release com notas e o site zipado (usado no rollback)
+
+name: CD
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+# Nunca dois deploys ao mesmo tempo (o Rollback usa o mesmo grupo).
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write # publicar na branch gh-pages e criar tags/Releases
+
+env:
+  SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  preparar:
+    name: Versão e build
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      release: ${{ steps.versao.outputs.release }}
+      rotulo: ${{ steps.rotulo.outputs.rotulo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # histórico completo: necessário para achar a última tag
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Calcular próxima versão a partir dos Conventional Commits
+        id: versao
+        env:
+          NOTAS_ARQUIVO: notas-release.md
+        run: node scripts/proxima-versao.js
+
+      - name: Definir rótulo do deploy
+        id: rotulo
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+          RELEASE: ${{ steps.versao.outputs.release }}
+        run: |
+          # Sem feat/fix desde a última tag não há release nova: rótulo = versão + commit.
+          if [ "$RELEASE" = "true" ]; then
+            echo "rotulo=v$VERSAO" >> "$GITHUB_OUTPUT"
+          else
+            echo "rotulo=v$VERSAO+${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build (uma única vez; o mesmo artefato vai para staging e produção)
+        run: |
+          npm ci
+          npm run build
+
+      - name: Guardar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist/
+          retention-days: 30
+
+      - name: Guardar notas de release
+        uses: actions/upload-artifact@v4
+        with:
+          name: notas-release
+          path: notas-release.md
+          retention-days: 30
+
+  staging:
+    name: Deploy em staging
+    needs: preparar
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ env.SITE }}/staging/
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+
+      - name: Publicar em /staging (GitHub Pages, branch gh-pages)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          destination_dir: staging
+          keep_files: true # não apaga a produção que está na raiz
+          commit_message: 'deploy(staging): ${{ needs.preparar.outputs.rotulo }}'
+
+      - name: Verificar se a versão nova está no ar em staging
+        run: bash scripts/aguardar-deploy.sh "$SITE/staging/" dist
+
+  producao:
+    name: Deploy em produção
+    needs: [preparar, staging]
+    runs-on: ubuntu-latest
+    # O Environment "production" exige aprovação do Desenvolvedor Líder:
+    # o job fica em "Waiting for review" até alguém aprovar (gate de release, PGC 6.1).
+    environment:
+      name: production
+      url: ${{ env.SITE }}/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: notas-release
+          path: .
+
+      - name: Publicar na raiz (mesmo artefato validado em staging)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          keep_files: true # preserva a pasta /staging
+          commit_message: 'deploy(producao): ${{ needs.preparar.outputs.rotulo }}'
+
+      - name: Verificar se a versão nova está no ar em produção
+        run: bash scripts/aguardar-deploy.sh "$SITE/" dist
+
+      - name: Criar baseline (tag vX.Y.Z e Release com notas e o site zipado, PGC 9)
+        if: needs.preparar.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.preparar.outputs.versao }}
+        run: |
+          # Em um "Re-run" a tag já existe: não recria.
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "::notice::Tag $TAG já existe; nada a fazer."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG" "$GITHUB_SHA"
+          git push origin "$TAG"
+          (cd dist && zip -qr "../site-$TAG.zip" .)
+          gh release create "$TAG" "site-$TAG.zip" \
+            --title "$TAG" --notes-file notas-release.md --verify-tag --latest
+          {
+            echo "## Baseline $TAG criada"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Produção aprovada no Environment \`production\` (veja Review deployments desta execução)"
+          } >> "$GITHUB_STEP_SUMMARY"

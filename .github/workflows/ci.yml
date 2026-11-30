@@ -1,0 +1,85 @@
+# Integração Contínua (PGC 5)
+#
+# Roda em todo Pull Request para a main. Na proteção da main, marque como
+# obrigatório o check "ci-ok" (agregador) e o "titulo-pr" (pr-titulo.yml).
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  qualidade:
+    name: Lint, testes, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Instalar dependências (exatamente as do lockfile)
+        run: npm ci
+
+      - name: Análise estática (0 erros)
+        run: npm run lint
+
+      - name: Testes + quality gate de cobertura (>= 80% de linhas)
+        run: npm run test:coverage
+
+      - name: Build
+        run: npm run build
+
+      - name: Publicar relatório de cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  dependencias:
+    name: Auditoria de dependências
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: npm audit (bloqueia vulnerabilidade alta ou crítica)
+        run: npm audit --audit-level=high
+
+  ci-ok:
+    name: ci-ok
+    # always(): roda mesmo se algum job falhar, para o check sempre existir.
+    if: always()
+    needs: [qualidade, dependencias]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir resultado dos jobs
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Resultados: $RESULTADOS"
+          for r in $RESULTADOS; do
+            if [ "$r" != "success" ]; then
+              echo "::error::Algum job do CI não passou: merge bloqueado (PGC 5.2)."
+              exit 1
+            fi
+          done
+          echo "Todos os jobs passaram."
