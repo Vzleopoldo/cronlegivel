@@ -12,6 +12,8 @@ errado e só descobrir em produção. O CronLegível mostra na hora:
 - Tradução da expressão (5 campos: minuto, hora, dia do mês, mês, dia da semana).
 - Suporte a `*`, valores, listas (`1,3,5`), intervalos (`9-18`), passos (`*/15`, `5/20`, `0-30/10`)
   e atalhos (`@daily`, `@hourly`, `@weekly`, `@monthly`, `@yearly`).
+- Nomes de meses (`JAN`–`DEC`) e de dias da semana (`SUN`–`SAT`), em maiúsculas ou minúsculas
+  (ex.: `0 9 * * MON-FRI`).
 - As próximas 5 execuções, no horário local.
 - Mensagens de erro que dizem qual campo está errado e por quê.
 

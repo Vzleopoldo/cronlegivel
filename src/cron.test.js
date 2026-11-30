@@ -19,6 +19,16 @@ describe('descreverCron', () => {
   ])('%s → %s', (expressao, esperado) => {
     expect(descreverCron(expressao)).toBe(esperado);
   });
+
+  it.each([
+    ['*/15 9-18 * * MON-FRI', '*/15 9-18 * * 1-5'],
+    ['0 0 1 JAN,JUL *', '0 0 1 1,7 *'],
+    ['0 8 * * mon,Wed,FRI', '0 8 * * 1,3,5'],
+    ['0 0 1 JAN-DEC/3 *', '0 0 1 1-12/3 *'],
+    ['0 12 * * SUN', '0 12 * * 0'],
+  ])('nomes: %s descreve igual a %s', (comNomes, numerica) => {
+    expect(descreverCron(comNomes)).toBe(descreverCron(numerica));
+  });
 });
 
 describe('parseCron — erros', () => {
@@ -32,6 +42,15 @@ describe('parseCron — erros', () => {
     ['*/0 * * * *', /passo deve ser maior que zero/],
     ['0 18-9 * * *', /invertido/],
   ])('%s', (expressao, mensagem) => {
+    expect(() => parseCron(expressao)).toThrow(CronInvalido);
+    expect(() => parseCron(expressao)).toThrow(mensagem);
+  });
+
+  it.each([
+    ['0 0 * FOO *', /mês.*"FOO" não é um nome válido.*JAN, FEB/],
+    ['0 0 * * XYZ', /dia da semana.*"XYZ" não é um nome válido.*SUN, MON/],
+    ['0 0 MON * *', /dia do mês.*"MON" não é um valor válido/],
+  ])('nome inválido: %s', (expressao, mensagem) => {
     expect(() => parseCron(expressao)).toThrow(CronInvalido);
     expect(() => parseCron(expressao)).toThrow(mensagem);
   });
@@ -74,6 +93,12 @@ describe('proximasExecucoes', () => {
       '2026-11-15 12:0', // domingo e dia 15
       '2026-11-22 12:0', // domingo
     ]);
+  });
+
+  it('nomes de dias e meses dão as mesmas execuções que números', () => {
+    expect(proximasExecucoes('0 9 * NOV-DEC MON-FRI', 5, base).map(fmt)).toEqual(
+      proximasExecucoes('0 9 * 11-12 1-5', 5, base).map(fmt),
+    );
   });
 
   it('retorna vazio quando nunca executa (31 de fevereiro)', () => {
