@@ -6,8 +6,18 @@ const CAMPOS = [
   { nome: 'minuto', min: 0, max: 59 },
   { nome: 'hora', min: 0, max: 23 },
   { nome: 'dia do mês', min: 1, max: 31 },
-  { nome: 'mês', min: 1, max: 12 },
-  { nome: 'dia da semana', min: 0, max: 7 },
+  {
+    nome: 'mês',
+    min: 1,
+    max: 12,
+    nomes: ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'],
+  },
+  {
+    nome: 'dia da semana',
+    min: 0,
+    max: 7,
+    nomes: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'],
+  },
 ];
 
 const ATALHOS = {
@@ -32,7 +42,21 @@ const DIAS_PLURAL = [
 
 export class CronInvalido extends Error {}
 
-function parseCampo(bruto, def) {
+// Troca nomes do padrão cron (JAN–DEC, SUN–SAT) pelo número equivalente.
+function trocarNomes(texto, def) {
+  if (!def.nomes) return texto;
+  return texto.replace(/[a-z]+/gi, (nome) => {
+    const i = def.nomes.indexOf(nome.toLowerCase());
+    if (i === -1) {
+      const aceitos = def.nomes.map((n) => n.toUpperCase()).join(', ');
+      throw new CronInvalido(`Campo "${def.nome}": "${nome}" não é um nome válido (use ${aceitos}).`);
+    }
+    return String(def.min + i);
+  });
+}
+
+function parseCampo(textoOriginal, def) {
+  const bruto = trocarNomes(textoOriginal, def);
   const partes = bruto.split(',').map((parte) => {
     const m = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(parte);
     if (!m) {
